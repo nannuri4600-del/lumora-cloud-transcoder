@@ -10,15 +10,44 @@ const app = express();
 app.use(express.json());
 
 // Initialize Firebase Admin SDK
+// FIX: wrap JSON.parse in a try/catch with a clear error message instead
+// of letting a malformed FIREBASE_SERVICE_ACCOUNT env var crash with a
+// confusing "Cannot read properties of undefined (reading 'cert')" error
+// further down. This makes the real problem (bad/missing env var) obvious
+// immediately in the Render logs.
+let firebaseInitialized = false;
 if (process.env.FIREBASE_SERVICE_ACCOUNT) {
-  const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount),
-  });
+  try {
+    const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+    if (!serviceAccount || !serviceAccount.private_key || !serviceAccount.client_email) {
+      throw new Error(
+        'Parsed JSON is missing required fields (private_key, client_email). The service account JSON may be incomplete or malformed.'
+      );
+    }
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+    });
+    firebaseInitialized = true;
+    console.log('✅ Firebase Admin initialized from FIREBASE_SERVICE_ACCOUNT env var.');
+  } catch (err) {
+    console.error('❌ FATAL: Failed to parse/use FIREBASE_SERVICE_ACCOUNT env var.');
+    console.error('   Error:', err.message);
+    console.error('   Make sure the Render environment variable contains the EXACT raw JSON');
+    console.error('   from your Firebase service account file, including the surrounding { }.');
+    process.exit(1);
+  }
 } else {
-  admin.initializeApp({
-    projectId: 'adirinidi',
-  });
+  console.warn('⚠️  FIREBASE_SERVICE_ACCOUNT not set — attempting default credentials (likely to fail outside Google Cloud).');
+  try {
+    admin.initializeApp({
+      projectId: 'adirinidi',
+    });
+    firebaseInitialized = true;
+  } catch (err) {
+    console.error('❌ FATAL: Could not initialize Firebase Admin without FIREBASE_SERVICE_ACCOUNT.');
+    console.error('   Error:', err.message);
+    process.exit(1);
+  }
 }
 const firestore = admin.firestore();
 
