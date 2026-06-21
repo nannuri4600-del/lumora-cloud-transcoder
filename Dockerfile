@@ -1,4 +1,4 @@
-FROM node:20-slim
+FROM node:22-slim
 
 # Install ffmpeg (includes ffprobe) — required for the transcoding pipeline
 RUN apt-get update && \
